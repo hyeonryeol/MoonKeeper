@@ -1,6 +1,8 @@
 import math
 import random
 
+from sdl2 import SDL_BLENDMODE_ADD, SDL_BLENDMODE_BLEND, SDL_SetTextureBlendMode
+
 import effect
 import game_framework
 import game_world
@@ -9,6 +11,9 @@ from fragment import Fragment
 from sheet import get_sheet
 
 SPAWN_DISTANCE = 470
+# 맞은 뒤 하얗게 번쩍이는 시간과 흔들리는 시간
+FLASH_TIME = 0.08
+SHAKE_TIME = 0.15
 # 결과 화면에 쓰는 부순 소행성 수
 destroyed = 0
 
@@ -35,6 +40,8 @@ class SmallAsteroid:
         # 방패에 튕겨 나가는 남은 시간
         self.knock = 0.0
         self.t = random.uniform(0, 2)
+        # 마지막으로 맞은 시각
+        self.hit_at = None
 
     @classmethod
     def at_edge(cls, earth, moon, on_collect, angle):
@@ -69,7 +76,9 @@ class SmallAsteroid:
         self.hp -= damage
         if self.hp <= 0:
             self.destroy()
-        elif self.hit_sound:
+            return
+        self.hit_at = self.t
+        if self.hit_sound:
             sound.play(self.hit_sound)
 
     def destroy(self):
@@ -84,7 +93,24 @@ class SmallAsteroid:
             game_world.add_object(Fragment(self.x, self.y, self.moon, self.on_collect), game_world.PICKUP)
 
     def draw(self):
-        self.sheet.draw(self.t, self.x, self.y)
+        self.draw_hit(0.0)
+
+    def draw_hit(self, rad):
+        # 맞은 직후 잠깐 흔들리고 하얗게 번쩍임
+        since = 99.0 if self.hit_at is None else self.t - self.hit_at
+        x, y = self.x, self.y
+        if since < SHAKE_TIME:
+            amp = (2 + self.radius * 0.05) * (1 - since / SHAKE_TIME)
+            x += random.uniform(-amp, amp)
+            y += random.uniform(-amp, amp)
+        self.sheet.draw(self.t, x, y, rad)
+        if since < FLASH_TIME:
+            # 같은 그림을 더하기로 두 번 겹쳐 밝게 함
+            tex = self.sheet.image.texture
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_ADD)
+            self.sheet.draw(self.t, x, y, rad)
+            self.sheet.draw(self.t, x, y, rad)
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND)
 
 
 class MediumAsteroid(SmallAsteroid):
@@ -169,7 +195,7 @@ class Comet(SmallAsteroid):
             game_world.remove_object(self)
 
     def draw(self):
-        self.sheet.draw(self.t, self.x, self.y, self.rad)
+        self.draw_hit(self.rad)
 
 
 class Boss(MediumAsteroid):
